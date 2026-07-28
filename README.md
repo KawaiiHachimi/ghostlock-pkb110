@@ -1,7 +1,17 @@
-# GhostLock for OPPO Find N5
+# GhostLock for OPPO Find X8 (pkb110)
 
-适配设备：OPPO Find N5（PHK110），  
-内核版本：`6.6.118-android15-8-g2e6b9c3812c5-ab15114928-4k`。
+适配设备：OPPO Find X8（PKB110，MT6991 / Dimensity 9400），  
+内核版本：`6.6.118-android15-8-gebdfad32d749-ab15099304-4k`，ColorOS 16（16.0.9.400）。
+
+本仓库是 [YuKongA/ghostlock-phk10](https://github.com/YuKongA/ghostlock-phk10) 的副本，
+仅做了 PKB110 设备适配（`src/devices/pkb110/offsets.h` + MT6991 的
+`kernel_phys_load=0x80000000`，并去掉了上游硬编码的 PHK110 banner 校验，
+改为按 offsets 表匹配），利用与 SELinux 收尾流程与上游完全一致。
+同时保留上游 Find N5（PHK110）设备条目，按 uname 自动匹配。
+
+**实机验证（2026-07-29，Find X8 / PKB110）**：越狱成功，SELinux 恢复 Enforcing 后
+**网络正常**，无需手动 setenforce 0。与上游一致，通常需要**连续执行两次**后状态完全
+稳定（第一次完成后若没网，再跑一到两遍即可）。
 
 ## 构建
 

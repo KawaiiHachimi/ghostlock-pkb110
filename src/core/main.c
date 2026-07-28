@@ -83,7 +83,7 @@ static int select_offsets(void) {
   pr_info("kernel: %s\n", uts.release);
 #ifdef TARGET_KERNEL_RELEASE
   if (strcmp(uts.release, TARGET_KERNEL_RELEASE) != 0) {
-    pr_error("PHK110 build requires kernel %s, got %s\n",
+    pr_error("build requires kernel %s, got %s\n",
              TARGET_KERNEL_RELEASE, uts.release);
     return -1;
   }

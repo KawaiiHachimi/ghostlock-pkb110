@@ -53,6 +53,7 @@ struct kernel_offsets {
 static const struct kernel_offsets known_offsets[] = {
   /* Add new devices by creating src/devices/<name>/offsets.h */
 #include "findn5/offsets.h"
+#include "pkb110/offsets.h"
   { .uname_r = NULL }
 };
 

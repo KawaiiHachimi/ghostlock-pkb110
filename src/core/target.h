@@ -3,13 +3,13 @@
 
 #define BUILD_VARIANT_LABEL "ghostlock_findn5"
 #define BUILD_FINGERPRINT "oppo/phk110"
-#define TARGET_KERNEL_RELEASE "6.6.118-android15-8-g2e6b9c3812c5-ab15114928-4k"
+/* pkb110 fork: match by known_offsets[] table instead of a single hardcoded banner */
 
 /* Kernel address space (VA_BITS=39) */
 #define KIMAGE_TEXT_BASE 0xffffffc080000000ULL
 #define P0_PAGE_OFFSET 0xffffff8000000000ULL
 #define P0_PHYS_OFFSET 0x80000000ULL
-#define P0_KERNEL_PHYS_LOAD 0xa8000000ULL
+#define P0_KERNEL_PHYS_LOAD 0x80000000ULL
 /* physmap on this SoC spans ~48GB (DDR ranks at high phys addrs) */
 #define KERNELSNITCH_IDENTITY_START 0xffffff8000000000ULL
 #define KERNELSNITCH_IDENTITY_END   0xffffff8c00000000ULL
