@@ -86,19 +86,10 @@ int spawn_root_child(void) {
       report.setenforce_errno = errno;
     }
     report.su_daemon_pid = -1;
-    if (report.setgid_ret == 0 && report.setuid_ret == 0) {
-      errno = 0;
-      report.su_install_ret = install_embedded_su(&report.su_daemon_pid);
-      report.su_install_errno = errno;
-      errno = 0;
-      report.wallpaper_ret = install_embedded_wallpaper();
-      report.wallpaper_errno = errno;
-    } else {
-      report.su_install_ret = 0;
-      report.su_install_errno = EPERM;
-      report.wallpaper_ret = 0;
-      report.wallpaper_errno = EPERM;
-    }
+    report.su_install_ret = 0;
+    report.su_install_errno = ENOSYS;
+    report.wallpaper_ret = 0;
+    report.wallpaper_errno = ENOSYS;
     root_shared->report = report;
     atomic_store(&root_shared->done, 1);
     _exit(report.uid_after == 0 ? 0 : 1);
@@ -444,4 +435,12 @@ int install_android_root(int fd) {
           (unsigned long long)capable_head_before,
           (unsigned long long)capable_head_after);
   return root_child_done && selinux_after == 0;
+}
+int should_stop_cred_write(void) {
+  /* Check if we already have root in this process */
+  if (getuid() == 0 && geteuid() == 0) {
+    pr_success("uid=0 detected, stopping further cred writes\n");
+    return 1;
+  }
+  return 0;
 }

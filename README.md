@@ -1,262 +1,38 @@
-# GhostLock — OnePlus Locked Bootloader Jailbreak
+# GhostLock for OPPO Find N5
 
-Kernel exploit for OnePlus/OPPO/realme devices with locked bootloader. Achieves root + KernelSU installation without unlocking bootloader or modifying boot image. Runtime auto-detection of kernel version with multi-device offset table.
+适配设备：OPPO Find N5（PHK110），  
+内核版本：`6.6.118-android15-8-g2e6b9c3812c5-ab15114928-4k`。
 
-<p align="center">
-  <img src="assets/screenshot.jpg" width="300" alt="GhostLock running on OnePlus Ace 6T with KernelSU (LKM, Jailbreak mode)">
-</p>
+## 构建
 
-## Vulnerability
-
-**CVE-2026-43499** — Futex PI (Priority Inheritance) Use-After-Free
-
-Affects Linux kernel 2.6.39 ~ 7.1. Fixed in mainline 7.1 (commit `3bfdc63936dd`). Android GKI 6.12.x remains vulnerable.
-
-The `pselect6` syscall copies `fd_set` data onto the kernel stack. When combined with the futex PI waiter mechanism, a freed stack frame can be reclaimed as an `rt_mutex_waiter` structure. The rb-tree rebalance during PI chain walk then writes controlled values to arbitrary kernel addresses.
-
-## Supported Devices
-
-### Verified
-
-| Device | SoC | Kernel | Status |
-|--------|-----|--------|--------|
-| OnePlus Ace 6T (PLR110) | SM8845 | `6.12.38-...-ab14275539` | **Working** |
-| OnePlus Ace 6T (PLR110) | SM8845 | `6.12.38-...-ab14552068` | **Working** |
-| OnePlus 15 (CPH2749) | SM8850 | `6.12.23-...-ab14541642` | **Working** |
-
-### Offsets Extracted (pending device test)
-
-| Device | SoC | Kernel | Notes |
-|--------|-----|--------|-------|
-| OnePlus 15T (PLZ110) | SM8845 | `6.12.38-...-ab14552068` | Same kernel as Ace 6T. QEMU verified SP diff=-64. |
-| OnePlus 13 (IN2060) | SM8750 | `6.6.89-...-abogki446052083` | Kernel 6.6: uses `STRUCT_OFFSETS_6_6`. SP diff=-64. Use `PSELECT_SHIFT=-2`. |
-
-### Not Feasible (stack layout incompatible)
-
-The pselect stack overlay only works when the freed `rt_mutex_waiter` lands within the user-controllable region of the `stack_fds` buffer. Where the waiter lands is determined by the compiler output (PGO + LTO), not the kernel version. See [Stack Layout](#stack-layout-feasibility) for details.
-
-| Device | SoC | Kernel | Reason |
-|--------|-----|--------|--------|
-| OPPO Find X9 Ultra | SM8750 | 6.12.58 | SHIFT=-8: rb_tree fields land on `fds` struct pointers (non-zero), `alloc_size` optimized into register by clang 19. No safe shift exists. |
-| OPPO Find X7 | — | 6.1.157 | 6.1 compiler output: waiter at word 13 |
-| realme RMX5070 | SM6650 | 6.1.141 | 6.1 compiler output: waiter at word 13 |
-| realme RMX3852 | SM8635 | 6.1.141 | Same 6.1 branch as RMX5070 |
-| OnePlus 13R / Ace 5 | SM8635 | 6.1.x | Same 6.1 branch |
-| OPPO Pad 5 (OPD2502) | MT6878 | 6.1.134 | Same 6.1 branch |
-| iQOO Z9 5G | — | 5.15.178 | kernel 5.15 uses `plist_node` (not `rb_node`), incompatible waiter struct. Also not an OPLUS device (vivo). |
-
-## Stack Layout Feasibility
-
-With `NFDS=320`, the kernel's `core_sys_select` allocates a 256-byte `stack_fds` buffer:
-
-```
-stack_fds:  0    5    10   14 | 15   20   25   29
-            ├─in─┤─out─┤─ex──┤ ├res_in┤res_out┤res_ex┤
-            ◄── USER CONTROLLED ──►│◄── KERNEL ZEROED ──►
+```powershell
+make ghostlock
 ```
 
-The exploit writes fake waiter fields (task, lock) into the fd_set input bitmaps. For this to work, the waiter's `task` and `lock` fields must fall in the controllable zone (words 0-14).
+产物为项目根目录的 `ghostlock`。
 
-```
-Ace 6T ✅ (waiter at word 2):
-  ░░████████████████░░│░░░░░░░░░░░░░░░░░░
-    ▲waiter      t  l │
-    task/lock controllable
+## 安装与运行
 
-RMX5070 ❌ (waiter at word 13):
-  ░░░░░░░░░░░░░████│██████████████░░░░░░
-                 ▲  │    t     l
-               waiter  task/lock ZEROED
-```
+### 前置条件
 
-**Feasibility rule**: waiter word + 11 (lock offset in rt_waiter_node) must be ≤ 14. Maximum feasible waiter word is **3**.
+本仓库不内嵌 `ksud` 也不包含 KernelSU 软件。运行前请确保设备上已有 ksud，脚本按以下顺序查找：
 
-The waiter position is determined by the compiler's stack frame layout (PGO + LTO + BOLT optimization profiles), which varies per SoC branch. Same kernel version can have different layouts on different SoCs.
+1. `/data/app/*/me.weishu.kernelsu*/lib/arm64/libksud.so`
+2. `/data/local/tmp/ksud`
+3. `/data/adb/ksu/bin/ksud`
 
-### kernel_phys_load
+如果三个路径都不存在，W1/W2 仍可能完成 uid 0 提权，但 KernelSU 不会加载。
 
-All kernel writes go through the image's linear-map alias:
-
-```
-data_addr(x) = PAGE_OFFSET + (kernel_phys_load - PHYS_OFFSET) + (x - KIMAGE_TEXT_BASE)
+```powershell
+.\install.ps1
+adb shell /data/local/tmp/ghostlock
 ```
 
-The bootloader picks `kernel_phys_load`, so it varies per SoC and is not in
-boot.img or the DT. Per-device field in `struct kernel_offsets`; 0 = use the
-`target.h` default.
+脚本会执行 W1（SELinux）和 W2（cred），然后使用 `ksud late-load --allow-shell`，完成 KernelSU 越狱，并重新加载 SELinux policy、恢复 Enforcing、执行 `su -c 'rmmod oplus_secure_guard_new'`。
 
-| SoC | kernel_phys_load |
-|-----|------------------|
-| SM8845 (Ace 6T, 15T) | `0xa8000000` |
-| SM8750 (OnePlus 13) | `0xa8000000` |
-| SM8850 (OnePlus 15) | `0xc7800000` |
+恢复 Enforcing 后如果网络不可用，请关闭并重新打开一次 Wi-Fi 或移动数据。如果依旧没网，再执行一次脚本一般可以解决。
 
-**A wrong value fails silently** — the write still lands in mapped RAM, so
-there is no crash and no effect. Don't mistake it for a `PSELECT_SHIFT`
-problem. Read it on a rooted unit of the same model (`Kernel code` starts at
-`_stext`; `_text` is `0x10000` lower):
+## 说明
 
-```bash
-su -c 'grep -i "Kernel code" /proc/iomem'   # c7810000-... -> 0xc7800000
-```
-
-### PSELECT_SHIFT
-
-Different kernels place the waiter at different positions within the controllable zone. Use `PSELECT_SHIFT` to adjust:
-
-```bash
-# Default (Ace 6T + OnePlus 15, 6.12): shift=0
-/data/local/tmp/a/e
-
-# OnePlus 13 (6.6): shift=-2
-PSELECT_SHIFT=-2 /data/local/tmp/a/e
-```
-
-`check_feasibility.py`'s waiter word is unreliable: its frame arithmetic is
-right, but the struct offsets it infers from zero-stores are not (on OnePlus 15
-it gives word 3; measured is word 2). A wrong shift costs a kernel panic per
-guess, so measure it on a rooted unit instead:
-
-```bash
-echo 'p:ds do_select fdsin=+0(%x1)' >> /sys/kernel/tracing/kprobe_events
-echo 'p:rw rt_mutex_wait_proxy_lock waiter=%x2' >> /sys/kernel/tracing/kprobe_events
-# trigger FUTEX_CMP_REQUEUE_PI, then:
-#   PSELECT_SHIFT = ((waiter & 0x3fff) - (fdsin & 0x3fff)) / 8 - 2
-```
-
-## Exploit Flow
-
-```
-Write 1 (mode=1)  →  SELinux enforcing = 0
-                      (low byte of kernel ptr = 0x00)
-
-Write 2 (mode=2)  →  task->cred = init_cred
-                      (uid=0, all capabilities)
-
-Root shell         →  ksud late-load (KernelSU LKM)
-                   →  su -c load_policy (fix SELinux policycap)
-                   →  dynamic manager registration
-```
-
-### Bootstrap Mode (phone standalone)
-
-```
-App (seccomp)  →  Write 1 (no perf needed)
-               →  mini-adb connect TCP 5555 (RSA auth)
-               →  adb shell: full exploit (perf works, no seccomp)
-               →  root → KSU → network fix
-```
-
-### Auto-Boot (via ReSukiSU integration)
-
-```
-BOOT_COMPLETED → BootCompletedReceiver
-  ├─ su available → skip (soft reboot / already rooted)
-  └─ no root → GhostlockService → setsid exploit --bootstrap
-```
-
-## Build
-
-```bash
-NDK=/path/to/android-ndk
-$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android35-clang \
-  -O2 -Wall -Isrc/core -Isrc/devices -DTARGET_CONFIG_H="target.h" \
-  src/core/main.c src/core/util.c src/core/slide.c \
-  src/core/fops.c src/core/pipe.c src/core/root.c \
-  src/core/miniadb.c \
-  -o ghostlock -fPIE -pie -pthread
-```
-
-## Prerequisites
-
-### ksud (required for KSU installation)
-
-GhostLock only provides root. KernelSU installation depends on **ksud** — a binary that contains embedded `kernelsu.ko` modules for each KMI version. The root script finds ksud on device and calls `ksud late-load --kmi android16-6.12`.
-
-| Method | Steps |
-|--------|-------|
-| **ReSukiSU APK** (recommended) | Install [ReSukiSU](https://github.com/ReSukiSU/ReSukiSU) or this [fork](https://github.com/JoinChang/ReSukiSU). Official release bundles `libksud.so`. |
-| **CI release** | Download `ksud-aarch64-linux-android.zip` from [ReSukiSU CI](https://github.com/cctv18/ReSukiSU_CI/releases) |
-
-> Without ksud, the exploit achieves root (uid=0) but KSU won't be installed and `su` won't persist.
-
-## Setup (one-time)
-
-```bash
-adb tcpip 5555
-adb push ~/.android/adbkey /data/local/tmp/a/adbkey
-adb push ghostlock /data/local/tmp/a/e && chmod 755 /data/local/tmp/a/e
-```
-
-After first successful jailbreak, `persist.adb.tcp.port=5555` is set via `resetprop` — subsequent boots are fully automatic.
-
-## Usage
-
-```bash
-/data/local/tmp/a/e                        # Full exploit (adb shell)
-/data/local/tmp/a/e --bootstrap            # Phone standalone (app context)
-/data/local/tmp/a/e --write1               # SELinux disable only
-PSELECT_SHIFT=-2 /data/local/tmp/a/e       # Override stack layout shift
-```
-
-> **Important**: Run within 30 seconds of boot for best KernelSnitch timing reliability.
-
-## Adding New Devices / Kernel Versions
-
-Only `boot.img` is needed — no root, no device access required.
-
-### Extract offsets from boot.img
-
-```bash
-# 1. Extract kernel
-python -c "import struct; d=open('boot.img','rb').read(); open('kernel','wb').write(d[4096:4096+struct.unpack_from('<I',d,8)[0]])"
-
-# 2. Global symbols (kallsyms)
-python tools/extract_target.py    # 28 offsets, auto-validated
-
-# 3. Struct fields (BTF)
-python tools/extract_btf.py kernel  # 57 offsets, auto-validated
-
-# 4. Add to offsets.h, rebuild
-```
-
-### Coverage: 103/103 offsets from boot.img
-
-| Source | Count | Method |
-|--------|-------|--------|
-| kallsyms (global symbols) | 28 | `extract_target.py` |
-| BTF (struct fields) | 57 | `extract_btf.py` |
-| Derived (same struct, different usage) | 9 | Automatic |
-| Constants (fixed values) | 12 | No extraction needed |
-
-### Adapting to non-OnePlus devices
-
-The core exploit is device-agnostic. Adaptation may require:
-- Different `VA_BITS` (48 vs 39) → update `target.h` memory layout
-- Different timing parameters → tune `common.h`
-- Different ashmem implementation (C vs Rust) → update symbol matching
-- Different `PSELECT_SHIFT` → determine via QEMU kprobe test
-
-## Files
-
-| File | Description |
-|------|-------------|
-| `src/core/main.c` | Exploit entry, Write 1/2, bootstrap, root script |
-| `src/core/fops.c` | pselect route, PI write mechanism |
-| `src/core/util.c` | Heap spray, kernelsnitch, slab drain |
-| `src/core/miniadb.c` | Mini ADB client (TCP + RSA auth) |
-| `src/core/common.h` | Timing parameters, macros |
-| `src/core/target.h` | Memory layout, struct field defaults (6.12) |
-| `src/core/runtime_struct_offsets.h` | Per-device struct field override (6.6 vs 6.12) |
-| `src/devices/offsets.h` | Aggregates all device offset tables + `STRUCT_OFFSETS_*` macros |
-| `src/devices/<device>/offsets.h` | Per-device kernel offset entries |
-| `src/core/slide.c` | SLIDE kernel address leak |
-| `src/core/pipe.c` | Pipe buffer manipulation |
-| `src/core/root.c` | Root shell setup |
-| `tools/extract_target.py` | Offset extraction from kallsyms |
-| `tools/extract_btf.py` | Struct offset extraction from BTF |
-| `tools/check_feasibility.py` | Stack layout feasibility checker |
-
-## License
-
-For authorized security research and educational purposes only.
+- Root 和 KernelSU 状态不持久，重启后需要重新运行。
+- 仅在已获授权的自有设备上进行安全研究。
